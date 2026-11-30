@@ -3,9 +3,22 @@ export type WithIdempotencyId = {
 }
 
 export type InFlightDeduper = {
-    use: <R extends any>(key: string, fn: () => R | Promise<R>) => Promise<Awaited<R>>;
-    maybeIdempotent: <R extends any>(p: WithIdempotencyId, fn: () => R | Promise<R>) => Promise<Awaited<R>>;
+    use: <R>(key: string, fn: () => R | Promise<R>) => Promise<Awaited<R>>;
+    maybeIdempotent: <R>(p: WithIdempotencyId, fn: () => R | Promise<R>) => Promise<Awaited<R>>;
 };
+
+/**
+ * @template R
+ * @param {() => (Promise<R> | R)} fn
+ * @returns {Promise<Awaited<R>>}
+ */
+const promiseTry = <R>(fn: () => R | Promise<R>): Promise<Awaited<R>> => {
+    try{
+        return Promise.resolve(fn());
+    }catch(e){
+        return Promise.reject(e);
+    }
+}
 
 /**
  * Creates a deduplicator for in-flight promises or sync functions.
@@ -21,7 +34,7 @@ export function createInFlightDeduper(): InFlightDeduper {
         if (promise)
             return promise;
 
-        promise = Promise.resolve(fn())
+        promise = promiseTry(fn)
             .finally(() => {
                 __promises.delete(key);
             });
@@ -31,10 +44,7 @@ export function createInFlightDeduper(): InFlightDeduper {
     }
 
     function maybeIdempotent<R extends any>(p: WithIdempotencyId, fn: () => R | Promise<R>): Promise<Awaited<R>> {
-        if (p.idempotencyId)
-            return use(p.idempotencyId, fn);
-
-        return Promise.resolve(fn());
+        return p.idempotencyId ? use(p.idempotencyId, fn) : promiseTry(fn);
     }
 
     return {
